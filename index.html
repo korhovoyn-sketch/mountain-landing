@@ -2552,7 +2552,7 @@ class Component extends DCLogic {
       this.setVar('--wNight', wN.toFixed(3));
       this.setVar('--gR', (R * direct * low).toFixed(3));
       this.setVar('--gL', (Lft * direct * (0.45 + 0.55 * low)).toFixed(3));
-      this.setVar('--sR', (this.sm(this.cl((Lft - 0.5) / 0.4)) * day * clear * (0.55 + 0.45 * low)).toFixed(3));
+      this.setVar('--sR', (this.sm(this.cl((Lft - 0.38) / 0.3)) * day * clear * (0.7 + 0.3 * low)).toFixed(3));
       this.setVar('--sL', (R * direct * low * 0.9).toFixed(3));
       this.setVar('--alp', (tw * 0.9).toFixed(3));
       this.setVar('--belt', (tw * 0.85).toFixed(3));
@@ -2669,7 +2669,7 @@ class Component extends DCLogic {
     // baked form shading (volume): key light from the sun's side, moonlight from the right at night
     const formK = 0.4 + 0.6 * clear;
     this.formRO = Math.min(1, R * day * formK + nightO * 0.8); this.nightV = nightO;
-    { const stormR = this.bump(p, 0.5, 0.6, 0.72, 0.8); this.relitO = Math.min(1, this.sm(this.cl((Lft - 0.45) / 0.25)) * day * (1 - stormR) * this.cl(sunUp * 1.4 + 0.15) + stormR * 0.6 * day); } this.formLO = Lft * day * formK;
+    { const stormR = this.bump(p, 0.5, 0.6, 0.72, 0.8); const highSun = this.cl((650 - sunY) / 450); this.relitO = Math.min(1, Math.max(this.sm(this.cl((Lft - 0.45) / 0.25)), 0.55 * highSun) * day * (1 - stormR) * this.cl(sunUp * 1.4 + 0.15) + stormR * 0.6 * day); } this.formLO = Lft * day * formK;
     this.st('formR', 'opacity', this.formRO.toFixed(3));
     this.st('formL', 'opacity', this.formLO.toFixed(3));
     this.st('ovc', 'opacity', (storm * 0.9).toFixed(3));
