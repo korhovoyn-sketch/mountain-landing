@@ -2612,7 +2612,7 @@ class Component extends DCLogic {
     this.st('far2', 'transform', 'translate3d(' + (-ms.x * 11).toFixed(2) + 'px,' + (p * 320 * k - ms.y * 5).toFixed(1) + 'px,0)');
     const warm = Math.max(wD * 0.85, wS);
     const dayC = day * (1 - this.bump(p, 0.5, 0.6, 0.72, 0.8) * 0.5);
-    this.st('clouds', 'opacity', (dayC * (1 - warm) * 0.95 + nightO * 0.12).toFixed(3));
+    this.st('clouds', 'opacity', (dayC * (1 - warm) * 0.95 + nightO * 0.12 * (1 - (this.auroraA || 0))).toFixed(3));
     this.st('cloudsW', 'opacity', (dayC * warm).toFixed(3));
     this.st('cir', 'opacity', (day * (1 - warm) * 0.8 + nightO * 0.1).toFixed(3));
     this.st('cirW', 'opacity', (day * warm * 0.9).toFixed(3));
@@ -2680,6 +2680,7 @@ class Component extends DCLogic {
     this.st('sea', 'transform', 'translate3d(0,' + ((1 - this.cl((p - 0.6) / 0.25)) * 160 * k).toFixed(1) + 'px,0)');
     this.st('storm', 'opacity', storm.toFixed(3));
     this.windK = storm;
+    this.auroraA = this.bump(p, 0.74, 0.8, 0.9, 0.955) * (1 - storm);
     // baked form shading (volume): key light from the sun's side, moonlight from the right at night
     const formK = 0.4 + 0.6 * clear;
     this.formRO = Math.min(1, R * day * formK + nightO * 0.8); this.nightV = nightO;
@@ -2970,6 +2971,32 @@ class Component extends DCLogic {
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    // aurora: a second tiny program drawn first, so the mountain covers it (screen space, behind everything)
+    {
+      const avs = 'attribute vec2 a;varying vec2 v;void main(){v=a;gl_Position=vec4(a.x*2.-1.,1.-a.y*2.,0.,1.);}';
+      const afs = ['precision mediump float;uniform vec3 Z;uniform float A;varying vec2 v;',
+        'float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
+        'float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y);}',
+        'float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<3;i++){s+=a*n(p);p*=2.07;a*=.5;}return s;}',
+        'void main(){float T=Z.z;float x=v.x*Z.x+Z.y;vec3 col=vec3(0.);float al=0.;',
+        // two curtains: a lower bright green edge that fades upward into violet, vertical rays drifting along
+        'for(int k=0;k<2;k++){float fk=float(k);',
+        'float base=.33+.11*fk+.09*sin(x*.9+T*.04+fk*2.3)+.045*sin(x*2.6-T*.07+fk)+.07*fb(vec2(x*.6+fk*5.,T*.02))-.03;',
+        'float d=v.y-base;',
+        'float edge=smoothstep(.025,-.004,d);float fade=exp(min(d,0.)*(7.-2.*fk));',
+        'float ry=fb(vec2(x*22.+fk*9.,T*.2+x*1.2));float sh=fb(vec2(x*40.+fk*3.,v.y*2.-T*.35));ry=.18+ry*ry*1.7+sh*.35;',
+        'float fl=.75+.25*sin(T*.5+x*2.6+fk*1.7);',
+        'float I=edge*fade*ry*fl*(.8-.25*fk);',
+        'vec3 c=mix(vec3(.2,1.,.55),vec3(.55,.3,.95),clamp(-d*3.2,0.,1.));c=mix(c,vec3(.95,.35,.55),clamp(-d*5.5-1.6,0.,1.)*.6);',
+        'col+=c*I;al+=I;}',
+        'float hz=smoothstep(.0,.18,v.y);', // keep the very top darker
+        'gl_FragColor=vec4(col*A*hz,clamp(al,0.,1.)*A*hz*.45);}'].join('\n');
+      const av = sh(gl.VERTEX_SHADER, avs), af = sh(gl.FRAGMENT_SHADER, afs);
+      if (av && af) {
+        const ap = gl.createProgram(); gl.attachShader(ap, av); gl.attachShader(ap, af); gl.bindAttribLocation(ap, loc, 'a'); gl.linkProgram(ap);
+        if (gl.getProgramParameter(ap, gl.LINK_STATUS)) this.aurora = { p: ap, Z: gl.getUniformLocation(ap, 'Z'), A: gl.getUniformLocation(ap, 'A'), pr: pr };
+      }
+    }
     const u = {}; ['T', 'D', 'O', 'C', 'F', 'R', 'V', 'S', 'B', 'Y', 'G'].forEach((n) => { u[n] = gl.getUniformLocation(pr, n); });
     gl.uniform1i(u.T, 0); gl.uniform1i(u.D, 1); gl.uniform1i(u.G, 2);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -3024,7 +3051,8 @@ class Component extends DCLogic {
               const vyBottom = this.Y0 + (c.H - c.ty) / c.px;
               const on = vyBottom > 2450;
               const amp = on ? 2.6 + 4.5 * (this.windK || 0) : 0;
-              if (!on && !this.swayAmp) return;
+              const au = (this.auroraA || 0) > 0.004;
+              if (!on && !this.swayAmp && !au) return;
               if (ts - (this.swayLast || 0) < 40) return;
               this.swayLast = ts; this.swayT = ts / 1000; this.swayAmp = amp;
               this.drawWorld();
@@ -3054,7 +3082,7 @@ class Component extends DCLogic {
     if (!W || !c || !W.ready) return;
     const gl = W.gl, u = W.u, I = W.items, cv = W.cv;
     const num = (k) => { const v = parseFloat(this.cache[k]); return isFinite(v) ? v : 0; };
-    const sig = [c.tx.toFixed(1), c.ty.toFixed(1), c.px.toFixed(5), this.cache['--wNight'], this.cache['--gL'], this.cache['--gR'], this.cache['--sL'], this.cache['--sR'], this.cache['--alp'], this.cache['--veil'], this.cache['--fog'], this.cache['--wDawn'], this.cache['--castL'], this.cache['--castR'], this.cache['--belt'], this.cache['--haze'], (this.fresh || 0).toFixed(3), (this.formRO || 0).toFixed(3), (this.formLO || 0).toFixed(3), (this.nightV || 0).toFixed(3), (this.relitO || 0).toFixed(3), Math.round(this.dNowV || 0), c.W, c.H, (this.swayAmp ? (this.swayT || 0).toFixed(2) : 0), (this.grade || []).map((v) => v.toFixed(3)).join(',')].join('|');
+    const sig = [c.tx.toFixed(1), c.ty.toFixed(1), c.px.toFixed(5), this.cache['--wNight'], this.cache['--gL'], this.cache['--gR'], this.cache['--sL'], this.cache['--sR'], this.cache['--alp'], this.cache['--veil'], this.cache['--fog'], this.cache['--wDawn'], this.cache['--castL'], this.cache['--castR'], this.cache['--belt'], this.cache['--haze'], (this.fresh || 0).toFixed(3), (this.formRO || 0).toFixed(3), (this.formLO || 0).toFixed(3), (this.nightV || 0).toFixed(3), (this.relitO || 0).toFixed(3), Math.round(this.dNowV || 0), c.W, c.H, ((this.swayAmp || (this.auroraA || 0) > 0.004) ? (this.swayT || 0).toFixed(2) : 0), (this.auroraA || 0).toFixed(3), (this.grade || []).map((v) => v.toFixed(3)).join(',')].join('|');
     if (sig === W.sig) return;
     W.sig = sig;
     const dpr = Math.min(window.devicePixelRatio || 1, this.lite2 ? 1 : (this.phone ? 1.5 : 2));
@@ -3109,6 +3137,7 @@ class Component extends DCLogic {
     // whole-scene grade: the ground and lower slopes take the same evening / twilight light as the mountain
     { const g = this.grade || [1, 1, 1, 0];
       if (g[3] > 0.004) { mode(1); gl.uniform4f(u.B, 1, g[0], g[1], g[2]); quad(W.white, g[3]); } }
+    if ((this.auroraA || 0) > 0.004) { mode(2); gl.uniform4f(u.B, 2, 0.02, 0.075, 0.05); quad(W.white, this.auroraA); }
     { const nt = this.nightV || 0; // moonlight comes from the east: the west face sinks into deep blue shadow
       const wl = I.washes.find((w) => w.v === 'sL');
       if (wl && nt > 0.01) { mode(1); gl.uniform4f(u.B, 1, 0.58, 0.62, 0.8); quad(wl, nt * 0.9); } }
@@ -3120,6 +3149,15 @@ class Component extends DCLogic {
     });
     mode(0); gl.uniform4f(u.B, 0, 0, 0, 0);
     gl.uniform4f(u.C, 1, 1, 1, 0);
+    // aurora last, behind the mountain: it only fills the pixels the world left transparent
+    if (this.aurora && (this.auroraA || 0) > 0.004) {
+      const au = this.aurora;
+      gl.useProgram(au.p); gl.blendFuncSeparate(gl.ONE_MINUS_DST_ALPHA, gl.ONE, gl.ONE_MINUS_DST_ALPHA, gl.ONE); // only where the sky shows through
+      gl.uniform3f(au.Z, c.W / Math.max(1, c.H) * 1.6, (this.cam ? this.cam.x : 0) * 0.00045, this.swayT || 0);
+      gl.uniform1f(au.A, this.auroraA);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.useProgram(au.pr); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
   }
   bootDone() {
     if (this.booted) return;
