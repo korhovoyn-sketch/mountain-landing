@@ -151,7 +151,7 @@ a,button{touch-action:manipulation}
 .breath{animation:breath 5s ease-in-out infinite alternate;will-change:opacity}
 @media (max-width:1023px){.nav{display:none !important}}
 @media (max-width:760px){.rail{display:none !important}}
-@media (orientation:portrait) and (max-width:1100px){section{height:100svh !important}.plate-sec .reveal{padding:22px !important;gap:12px !important}.plate-sec h2{font-size:28px !important}.plate-sec p{font-size:15px !important}.plate-sec{align-items:flex-end !important;padding-bottom:24px !important}.plate-sec .reveal{position:sticky;bottom:24px}.end-sec{justify-content:flex-end !important;gap:40px;padding-top:0 !important}}
+@media (orientation:portrait) and (max-width:1100px){section{height:100svh !important}section.plate-sec{height:155svh !important}.plate-sec .reveal{padding:16px 18px !important;gap:9px !important;max-width:none !important;-webkit-backdrop-filter:blur(12px) saturate(1.3) !important;backdrop-filter:blur(12px) saturate(1.3) !important}.plate-sec .reveal > div:first-child{font-size:10.5px !important;letter-spacing:.14em !important;opacity:.85}.plate-sec h2{font-size:23px !important;line-height:1.12 !important}.plate-sec p{font-size:14px !important;line-height:1.45 !important}.plate-sec .reveal > div:nth-child(3){gap:6px !important}.plate-sec .reveal > div:nth-child(3) > div{padding-top:7px !important;gap:1px !important}.plate-sec .reveal > div:nth-child(3) > div > div:first-child{font-size:14.5px !important}.plate-sec .reveal > div:nth-child(3) > div > div:last-child{font-size:13px !important;line-height:1.35 !important;opacity:.85}.plate-sec .row{padding:7px 0 !important;font-size:13.5px !important}.plate-sec{align-items:flex-end !important;padding-bottom:24px !important}.plate-sec .reveal{position:sticky;bottom:24px}.end-sec{justify-content:flex-end !important;gap:40px;padding-top:0 !important}}
 @media (prefers-reduced-motion:reduce){.hint{animation:none}}
 </style>
 </head><body><div id="boot" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M6 52 L28 14 L37 28 L42 21 L58 52 Z" fill="#fff"/><path d="M28 14 L33 23 L29.5 21.5 L26.5 25 L24 22.5 Z" fill="#c9d6ea"/></svg><div class="bar"><i></i></div><div class="cap">Поднимаемся</div></div>
@@ -2578,7 +2578,7 @@ class Component extends DCLogic {
       if (document.body) document.body.style.backgroundColor = low;
       const tm = document.querySelector('meta[name=theme-color]'); if (tm) tm.setAttribute('content', low);
     }
-    this.setVar('--plate', 'rgba(' + Math.round(s[0]) + ',' + Math.round(s[1]) + ',' + Math.round(s[2]) + ',0.5)');
+    this.setVar('--plate', 'rgba(' + Math.round(s[0]) + ',' + Math.round(s[1]) + ',' + Math.round(s[2]) + ',' + (this.mobile ? '0.4' : '0.5') + ')');
   }
   apply(p, settle) {
     if (!this.root) return false;
@@ -2768,6 +2768,8 @@ class Component extends DCLogic {
     const hh = Math.floor(hrs), mm = Math.floor((hrs - hh) * 60);
     const clock = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
     if (this.el.clock && this.cache.clock !== clock) { this.cache.clock = clock; this.el.clock.textContent = clock; }
+    if (this.hintEl === undefined) this.hintEl = this.root.querySelector('.hint');
+    if (this.hintEl) { const ho = Math.max(0, 1 - p * 30); if (this.cache.hint !== ho) { this.cache.hint = ho; this.hintEl.style.opacity = ho.toFixed(2); this.hintEl.style.visibility = ho > 0 ? '' : 'hidden'; } }
     const stage = this.NAMES[Math.round(p * 5)];
     if (this.el.stage && this.cache.stage !== stage) {
       const first = this.cache.stage == null;
@@ -2798,7 +2800,7 @@ class Component extends DCLogic {
     const lead = this.leadS * (mob ? 60 : 230);
     const l = (u, v, q) => u + (v - u) * q;
     const over = mob ? { x: 950, y: 1100, s: 0.26 } : { x: 950, y: 1750, s: 0.33 };
-    const FS = mob ? 0.5 : 0.66;
+    const FS = mob ? 0.56 : 0.66;
     // keep the team on the side opposite the text plate (plates: hero L, about L, routes R, expeditions L, night R, contact L)
     const SIDES = [1, 1, -1, -1, 1, 1];
     const sp = p * 5, si = Math.min(4, Math.floor(sp)), sf = this.sm(sp - si);
@@ -2806,6 +2808,14 @@ class Component extends DCLogic {
     const sideOff = mob ? 0 : (0.16 * W / k) / FS;
     const fx = l(pos.x - side * sideOff + lead * 0.35, 1000, hid * 0.85);
     const follow = mob ? { x: fx, y: pos.y + 360, s: l(FS, 0.44, hid) } : { x: fx, y: pos.y - 190, s: l(FS, 0.56, hid) };
+    if (mob) { // phone: the frame leans toward the story the team is passing (camp and deer, high camp, ibex, summit)
+      const halfW = (W / 2) / (FS * k);
+      const POI = [[1400, 2885, 1], [476, 1612, 0.8], [753, 1516, 0.9], [942, 535, 0.6]];
+      let bx = 0, bw = 0;
+      POI.forEach((q) => { const w = this.cl(1 - (Math.abs(q[1] - pos.y) - 120) / 260) * q[2]; if (w > 0 && Math.abs(q[0] - follow.x) < halfW * 1.6) { bx += (q[0] - follow.x) * w; bw += w; } });
+      if (bw > 0) { const lim = halfW * 0.62; follow.x += Math.max(-lim, Math.min(lim, (bx / bw) * 0.8)) * Math.min(1, bw) * (1 - hid); }
+      follow.y = pos.y + 0.21 * H / (FS * k);
+    }
     const top = mob ? { x: 942, y: 965, s: 0.46 } : { x: 942 - (0.17 * W / k) / 0.6, y: 865, s: 0.6 };
     const w0 = this.sm(this.cl(p / 0.16));
     const w1 = this.sm(this.cl((p - 0.86) / 0.14));
